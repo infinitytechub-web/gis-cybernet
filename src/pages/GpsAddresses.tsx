@@ -1993,7 +1993,7 @@ export default function GpsAddresses() {
             <DialogTitle className="flex items-center gap-2">
               <Cloud className="h-4 w-4 text-primary" />
               Export to Cloud Storage
-              <Badge variant="outline" className="text-[10px] ml-1">S3-style · Signed URL</Badge>
+              <Badge variant="outline" className="text-[10px] ml-1">Sign-in required</Badge>
             </DialogTitle>
           </DialogHeader>
 
@@ -2009,7 +2009,7 @@ export default function GpsAddresses() {
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Destination</span>
-                <span className="font-mono text-[11px]">command-vault/gps-exports/</span>
+                <span className="text-[11px]">Private Command Vault</span>
               </div>
             </div>
 
