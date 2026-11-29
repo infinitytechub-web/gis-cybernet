@@ -33,6 +33,47 @@ export async function canAccessStaffProfile(
   }
 }
 
+/**
+ * True when `userId` may perform privileged account actions (password reset,
+ * account removal, provisioning) on `profileId`. Unlike canAccessStaffProfile,
+ * profiles with no command assignment are reachable only by Super Admins.
+ */
+export async function canAdministerStaffAccount(
+  admin: Client,
+  userId: string,
+  profileId: string,
+): Promise<boolean> {
+  try {
+    const { data, error } = await admin.rpc("can_administer_staff_account", {
+      _user_id: userId,
+      _profile_id: profileId,
+    });
+    if (error) return false;
+    return data === true;
+  } catch (_e) {
+    return false;
+  }
+}
+
+/** Split profile ids by privileged account-administration authority. */
+export async function partitionProfilesForAccountAdmin(
+  admin: Client,
+  userId: string,
+  profileIds: string[],
+): Promise<{ allowed: string[]; denied: string[] }> {
+  const allowed: string[] = [];
+  const denied: string[] = [];
+  const batchSize = 25;
+  for (let i = 0; i < profileIds.length; i += batchSize) {
+    const batch = profileIds.slice(i, i + batchSize);
+    const results = await Promise.all(
+      batch.map((id) => canAdministerStaffAccount(admin, userId, id)),
+    );
+    batch.forEach((id, idx) => (results[idx] ? allowed : denied).push(id));
+  }
+  return { allowed, denied };
+}
+
 /** True when `userId` may read/act on data tagged with `orgUnitId`. */
 export async function hasOrgAccess(
   admin: Client,

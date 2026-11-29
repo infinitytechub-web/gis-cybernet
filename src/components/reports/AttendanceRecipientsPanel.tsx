@@ -100,7 +100,7 @@ export default function AttendanceRecipientsPanel() {
           <div className="flex flex-wrap items-end gap-2 rounded-md border bg-muted/30 p-3">
             <div className="flex-1 min-w-[200px]">
               <Label className="text-xs">Email</Label>
-              <Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="recipient@example.com" className="h-9" />
+              <Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Staff email or approved contact" className="h-9" />
             </div>
             <div className="w-32">
               <Label className="text-xs">Period</Label>

@@ -806,6 +806,13 @@
       "when": 1795681053700,
       "tag": "0114_selected_self_changes_and_officer_search",
       "breakpoints": true
+    },
+    {
+      "idx": 115,
+      "version": "7",
+      "when": 1795931712623,
+      "tag": "0115_scan_fixes_scope_and_self_approval",
+      "breakpoints": true
     }
   ]
 }

@@ -2,7 +2,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { generateSecurePassword } from "../_shared/csprng-password.ts";
 import { assertCsrfSafe, csrfDeniedResponse } from "../_shared/csrf.ts";
 import { hasStaffAdminAuthority, STAFF_ADMIN_DENIED } from "../_shared/staff-admin-auth.ts";
-import { partitionProfilesByScope } from "../_shared/org-scope.ts";
+import { partitionProfilesForAccountAdmin } from "../_shared/org-scope.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -185,7 +185,7 @@ Deno.serve(async (req) => {
     // command scope (System Administrators keep full reach).
     let scopedProfiles = profiles ?? [];
     if (callerId && scopedProfiles.length > 0) {
-      const { allowed } = await partitionProfilesByScope(
+      const { allowed } = await partitionProfilesForAccountAdmin(
         adminClient,
         callerId,
         scopedProfiles.map((p: any) => p.id),

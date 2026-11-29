@@ -19606,6 +19606,7 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      account_is_active: { Args: { _user_id: string }; Returns: boolean }
       activate_brand: { Args: { _id: string }; Returns: undefined }
       admin_appoint_commander: {
         Args: {
@@ -20002,6 +20003,10 @@ export type Database = {
       can_access_detention: { Args: { _uid: string }; Returns: boolean }
       can_access_report_file: { Args: { _file_path: string }; Returns: boolean }
       can_access_staff_profile: {
+        Args: { _profile_id: string; _user_id: string }
+        Returns: boolean
+      }
+      can_administer_staff_account: {
         Args: { _profile_id: string; _user_id: string }
         Returns: boolean
       }

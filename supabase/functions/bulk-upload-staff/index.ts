@@ -103,6 +103,21 @@ Deno.serve(async (req) => {
       });
     }
 
+    // ── Command scope: non-admins may only touch staff posted inside their
+    //    own command (and its sub-units). Unassigned staff are admin-only.
+    const isAdmin = roleSet.has("admin");
+    let scopeUnits = new Set<string>();
+    if (!isAdmin) {
+      const { data: scopeRows, error: scopeErr } = await userClient.rpc("user_org_scope", { _user_id: user.id });
+      if (scopeErr) {
+        return new Response(JSON.stringify({ error: "Your command scope could not be verified" }), {
+          status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      scopeUnits = new Set(((scopeRows ?? []) as unknown[]).map((r: any) => typeof r === "string" ? r : r?.user_org_scope).filter(Boolean));
+    }
+    const inScope = (p: { org_unit_id?: string | null }) => isAdmin || (!!p.org_unit_id && scopeUnits.has(p.org_unit_id));
+
     // ── Body ──────────────────────────────────────────────────────────
     const body = await req.json().catch(() => ({}));
     const rows = (body.rows ?? []) as InputRow[];
@@ -133,7 +148,7 @@ Deno.serve(async (req) => {
     const [{ data: deps }, { data: rks }, { data: existing }, { data: shiftsList }] = await Promise.all([
       admin.from("departments").select("id, name"),
       admin.from("ranks").select("id, name, abbreviation"),
-      admin.from("profiles").select("id, staff_id, first_name, last_name, rank_id, department_id, phone, gender, status, unit, shift_group, ghana_card_number, email, blood_group, intake, training_designation, staff_category, office, weapon_trained, weapon_training_date"),
+      admin.from("profiles").select("id, org_unit_id, staff_id, first_name, last_name, rank_id, department_id, phone, gender, status, unit, shift_group, ghana_card_number, email, blood_group, intake, training_designation, staff_category, office, weapon_trained, weapon_training_date"),
       admin.from("shifts").select("id, name"),
     ]);
     const deptByName = new Map<string, string>();
@@ -145,6 +160,8 @@ Deno.serve(async (req) => {
     }
     const existingByStaffId = new Map<string, any>();
     for (const p of (existing ?? [])) existingByStaffId.set(p.staff_id.toLowerCase(), p);
+    // Only in-scope records are ever returned, diffed, deactivated or snapshotted.
+    const scopedExisting = (existing ?? []).filter(inScope);
 
     const nightGuardShift = (shiftsList ?? []).find((s: any) => (s.name ?? "").toLowerCase().includes("night guard"));
 
@@ -220,6 +237,10 @@ Deno.serve(async (req) => {
         };
 
         const existingRow = existingByStaffId.get(staffId.toLowerCase());
+        if (existingRow && !inScope(existingRow)) {
+          outcomes.push({ rowIndex: idx, staffId, status: "error", message: "This staff member is outside your command scope" });
+          return;
+        }
         if (existingRow) {
           const changed: string[] = [];
           for (const [k, v] of Object.entries(patch)) {
@@ -252,7 +273,7 @@ Deno.serve(async (req) => {
     for (const r of (rks ?? [])) rankNameById.set(r.id, r.abbreviation || r.name);
     const toDeactivate: { id: string; staffId: string; from: string; fullName: string; department: string; rank: string; designation: string; office: string }[] = [];
     if (deactivateMissing && rows.length > 0) {
-      for (const p of (existing ?? [])) {
+      for (const p of scopedExisting) {
         if (p.status === "inactive") continue;
         if (!seenStaffIds.has(p.staff_id.toLowerCase())) {
           const deptName = p.department_id ? (deptNameById.get(p.department_id) ?? "—") : "—";
@@ -288,6 +309,8 @@ Deno.serve(async (req) => {
         // Build profile lookup
         const profileByStaff = new Map<string, string>();
         for (const p of (existing ?? [])) profileByStaff.set(p.staff_id.toLowerCase(), p.id);
+        const outOfScopeStaff = new Set<string>();
+        for (const p of (existing ?? [])) if (!inScope(p)) outOfScopeStaff.add(p.staff_id.toLowerCase());
         // Also include freshly created staff (we'll resolve their IDs after insert)
         const pendingByStaffId = new Map<string, true>();
         for (const c of toCreate) pendingByStaffId.set(c.staff_id.toLowerCase(), true);
@@ -298,6 +321,10 @@ Deno.serve(async (req) => {
           const date = normaliseDate(dateRaw);
           if (!sid) { rosterErrors.push({ rowIndex: idx, message: "Missing Staff ID", staffId: null }); return; }
           if (!date) { rosterErrors.push({ rowIndex: idx, message: "Missing/invalid Date", staffId: sid }); return; }
+          if (outOfScopeStaff.has(sid.toLowerCase())) {
+            rosterErrors.push({ rowIndex: idx, message: "Staff is outside your command scope", staffId: sid });
+            return;
+          }
           const pid = profileByStaff.get(sid.toLowerCase());
           if (!pid && !pendingByStaffId.has(sid.toLowerCase())) {
             rosterErrors.push({ rowIndex: idx, message: "Staff not found (and not in staff upload)", staffId: sid });
@@ -329,9 +356,11 @@ Deno.serve(async (req) => {
       // 1. Snapshot first (immutable rollback point)
       if (takeSnapshot) {
         const ngShiftIds = (shiftsList ?? []).filter((s: any) => (s.name ?? "").toLowerCase().includes("night guard")).map((s: any) => s.id);
-        const { data: ngAssignments } = ngShiftIds.length
+        const { data: ngAll } = ngShiftIds.length
           ? await admin.from("shift_assignments").select("id, profile_id, shift_id, start_date, end_date, created_at").in("shift_id", ngShiftIds)
           : { data: [] };
+        const scopedIds = new Set(scopedExisting.map((p: any) => p.id));
+        const ngAssignments = isAdmin ? (ngAll ?? []) : (ngAll ?? []).filter((a: any) => scopedIds.has(a.profile_id));
         const { data: uploaderProfile } = await admin
           .from("profiles").select("first_name, last_name")
           .eq("user_id", user.id).maybeSingle();
@@ -344,9 +373,9 @@ Deno.serve(async (req) => {
           taken_by_name: uploaderName,
           file_name: fileName,
           note: `Pre-upload snapshot (${rows.length} staff rows, ${rosterRows.length} roster rows${deactivateMissing ? ", deactivate-missing" : ""})`,
-          profiles_data: existing ?? [],
+          profiles_data: scopedExisting,
           night_guard_data: ngAssignments ?? [],
-          profiles_count: (existing ?? []).length,
+          profiles_count: scopedExisting.length,
           night_guard_count: (ngAssignments ?? []).length,
         }).select("id").single();
         if (snapErr) {
@@ -381,14 +410,33 @@ Deno.serve(async (req) => {
       // 5. Roster replace
       if (rosterPlan.length > 0 && nightGuardShift && rosterDates.size > 0) {
         const dates = Array.from(rosterDates).sort();
-        // Wipe night-guard assignments for the dates covered
-        const { error: delErr } = await admin
-          .from("shift_assignments")
-          .delete()
-          .eq("shift_id", nightGuardShift.id)
-          .in("start_date", dates);
-        if (delErr) {
-          commitErrors.push({ staffId: "(roster)", error: `wipe: ${delErr.message}` });
+        // Wipe night-guard assignments for the dates covered — Super Admins
+        // replace the whole roster; everyone else only their command's staff
+        // (plus staff created by this upload).
+        if (isAdmin) {
+          const { error: delErr } = await admin
+            .from("shift_assignments")
+            .delete()
+            .eq("shift_id", nightGuardShift.id)
+            .in("start_date", dates);
+          if (delErr) commitErrors.push({ staffId: "(roster)", error: `wipe: ${delErr.message}` });
+        } else {
+          const createdSids = toCreate.map((c) => c.staff_id);
+          const createdIds: string[] = [];
+          for (let i = 0; i < createdSids.length; i += 200) {
+            const { data: rowsCreated } = await admin.from("profiles").select("id").in("staff_id", createdSids.slice(i, i + 200));
+            for (const r of (rowsCreated ?? [])) createdIds.push(r.id);
+          }
+          const wipeIds = [...scopedExisting.map((p: any) => p.id as string), ...createdIds];
+          for (let i = 0; i < wipeIds.length; i += 100) {
+            const { error: delErr } = await admin
+              .from("shift_assignments")
+              .delete()
+              .eq("shift_id", nightGuardShift.id)
+              .in("start_date", dates)
+              .in("profile_id", wipeIds.slice(i, i + 100));
+            if (delErr) { commitErrors.push({ staffId: "(roster)", error: `wipe: ${delErr.message}` }); break; }
+          }
         }
 
         // Resolve any __pending__ profile_ids by re-querying newly created profiles
@@ -430,7 +478,7 @@ Deno.serve(async (req) => {
     if (!dryRun && commitErrors.length > 0 && snapshotId) {
       autoRollback.attempted = true;
       try {
-        const { data: rb, error: rbErr } = await admin.rpc("restore_staff_bulk_snapshot", { p_snapshot_id: snapshotId });
+        const { data: rb, error: rbErr } = await userClient.rpc("restore_staff_bulk_snapshot", { p_snapshot_id: snapshotId });
         if (rbErr) {
           autoRollback.message = rbErr.message;
         } else {

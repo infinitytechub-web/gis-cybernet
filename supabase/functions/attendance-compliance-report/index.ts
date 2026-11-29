@@ -96,6 +96,9 @@ Deno.serve(async (req) => {
 
     // Authorization: allow internal/cron callers OR authenticated users with command-tier role.
     const internal = isInternalCaller(req);
+    // null = organisation-wide (scheduled job or Super Admin); otherwise the
+    // caller's own command and sub-units only.
+    let scopeUnits: string[] | null = null;
     if (!internal) {
       const authHeader = req.headers.get("Authorization") ?? "";
       if (!authHeader.startsWith("Bearer ")) {
@@ -125,6 +128,24 @@ Deno.serve(async (req) => {
           status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
+      const { data: activeOk } = await supabase.rpc("account_is_active", { _user_id: userId });
+      if (activeOk !== true) {
+        return new Response(JSON.stringify({ error: "Forbidden" }), {
+          status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      const isAdmin = (roles ?? []).some((r: any) => r.role === "admin");
+      if (!isAdmin) {
+        const { data: scopeRows, error: scopeErr } = await supabase.rpc("user_org_scope", { _user_id: userId });
+        if (scopeErr) {
+          return new Response(JSON.stringify({ error: "Your command scope could not be verified" }), {
+            status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+        scopeUnits = ((scopeRows ?? []) as unknown[])
+          .map((r: any) => typeof r === "string" ? r : r?.user_org_scope)
+          .filter(Boolean);
+      }
     }
 
 
@@ -140,7 +161,7 @@ Deno.serve(async (req) => {
       // registered staff addresses — never arbitrary external addresses.
       const requested = body.recipients.filter(isValidEmail);
       const { allowed, rejected } = await partitionRecipients(supabase, requested, {
-        extraTable: "attendance_report_recipients",
+        approvedExternal: true,
       });
       if (rejected.length) {
         return new Response(JSON.stringify({ error: "One or more recipients are not authorised", rejected_count: rejected.length }), {
@@ -153,7 +174,11 @@ Deno.serve(async (req) => {
         .from("attendance_report_recipients")
         .select("email")
         .eq("period", body.period);
-      recipients = (data ?? []).map((r: any) => r.email).filter(isValidEmail);
+      const configured = (data ?? []).map((r: any) => r.email).filter(isValidEmail);
+      // Configured rows are re-checked on every send: only staff addresses or
+      // administrator-approved external contacts ever receive the report.
+      const { allowed } = await partitionRecipients(supabase, configured, { approvedExternal: true });
+      recipients = allowed;
     }
 
     if (recipients.length === 0 && !isDryRun) {
@@ -163,8 +188,18 @@ Deno.serve(async (req) => {
     }
 
     // Compliance dataset
+    let profilesQuery = supabase
+      .from("profiles")
+      .select("id, staff_id, first_name, last_name, shift_group, office, departments(name)")
+      .eq("status", "active")
+      .is("deleted_at", null);
+    if (scopeUnits !== null) {
+      profilesQuery = scopeUnits.length
+        ? profilesQuery.in("org_unit_id", scopeUnits)
+        : profilesQuery.eq("id", "00000000-0000-0000-0000-000000000000");
+    }
     const [profilesRes, attRes, leaveRes, holRes] = await Promise.all([
-      supabase.from("profiles").select("id, staff_id, first_name, last_name, shift_group, office, departments(name)").eq("status", "active"),
+      profilesQuery,
       supabase.from("attendances").select("profile_id, date, status").gte("date", fromIso).lte("date", toIso),
       supabase.from("leave_requests").select("profile_id, start_date, end_date").eq("status", "approved").lte("start_date", toIso).gte("end_date", fromIso),
       supabase.from("holidays").select("date").gte("date", fromIso).lte("date", toIso),
