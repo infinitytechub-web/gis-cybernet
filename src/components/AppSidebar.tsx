@@ -278,6 +278,7 @@ const homeItems = [
   { title: "Overview", url: "/", icon: LayoutDashboard, iconColor: "text-blue-600 dark:text-blue-400" },
   { title: "My Dashboard", url: "/portal", icon: Activity, iconColor: "text-emerald-600 dark:text-emerald-400" },
   { title: "Command Head Portal", url: "/my/command", icon: Crown, iconColor: "text-primary" },
+  { title: "Duty Schedule", url: "/my/duty-schedule", icon: CalendarDays, iconColor: "text-emerald-600 dark:text-emerald-400" },
   ...allStaffItems,
 ];
 

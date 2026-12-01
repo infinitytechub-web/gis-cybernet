@@ -111,6 +111,7 @@ const CommandRoles = lazy(() => import("./pages/CommandRoles"));
 const AdminConsole = lazy(() => import("./pages/AdminConsole"));
 const OrganizationAdmin = lazy(() => import("./pages/OrganizationAdmin"));
 const CommandHeadPortal = lazy(() => import("./pages/CommandHeadPortal"));
+const CommandDutySchedule = lazy(() => import("./pages/CommandDutySchedule"));
 const AdminAccessMatrix = lazy(() => import("./pages/AdminAccessMatrix"));
 const CommandRoleAudit = lazy(() => import("./pages/CommandRoleAudit"));
 const Stores = lazy(() => import("./pages/Stores"));
@@ -307,6 +308,7 @@ function App() {
           <Route path="/admin/training" element={<ProtectedRoute module="training-admin"><Layout><TrainingRecordsAdmin /></Layout></ProtectedRoute>} />
           <Route path="/admin/performance" element={<ProtectedRoute module="performance-admin"><Layout><PerformanceReviewsAdmin /></Layout></ProtectedRoute>} />
           <Route path="/my/command" element={<ProtectedRoute module="command-head-portal"><Layout><CommandHeadPortal /></Layout></ProtectedRoute>} />
+          <Route path="/my/duty-schedule" element={<ProtectedRoute module="duty-schedule"><Layout><CommandDutySchedule /></Layout></ProtectedRoute>} />
           <Route path="/admin" element={<ProtectedRoute module="admin-console"><Layout><AdminConsole /></Layout></ProtectedRoute>} />
           <Route path="/command-roles" element={<ProtectedRoute module="command-roles"><Layout><CommandRoles /></Layout></ProtectedRoute>} />
           <Route path="/admin-access-matrix" element={<ProtectedRoute module="admin-access-matrix"><Layout><AdminAccessMatrix /></Layout></ProtectedRoute>} />
