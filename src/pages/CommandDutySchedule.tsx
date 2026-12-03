@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { AlertTriangle, CalendarClock, CalendarDays, CalendarOff, ChevronLeft, ChevronRight, Plus, UserCheck, UserX, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useStaffIdDisplay } from "@/hooks/useStaffIdDisplay";
 import { usePagedList } from "@/hooks/usePagedList";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -38,11 +39,15 @@ class NotReady extends Error {}
 
 export default function CommandDutySchedule() {
   const { user } = useAuth();
+  const { formatStaffId } = useStaffIdDisplay("directory");
   const today = isoDay(new Date());
   const [params, setParams] = useSearchParams();
-  const week = weekStart(params.get("week") || today);
+  const requestedWeek = params.get("week");
+  const validWeek = requestedWeek && /^\d{4}-\d{2}-\d{2}$/.test(requestedWeek) && !Number.isNaN(Date.parse(requestedWeek));
+  const week = weekStart(validWeek ? requestedWeek : today);
   const days = weekDays(week);
-  const day = days.includes(params.get("day") ?? "") ? params.get("day")! : days.includes(today) ? today : week;
+  const requestedDay = params.get("day");
+  const day = requestedDay && days.includes(requestedDay) ? requestedDay : days.includes(today) ? today : week;
   const tab = params.get("tab") === "status" ? "status" : "plan";
   const search = params.get("q") ?? "";
   const statusFilter = params.get("status") ?? "all";
@@ -79,10 +84,10 @@ export default function CommandDutySchedule() {
       const status = dayStatus(s, p.id, day, today);
       const assignment = onDay.find(a => a.profile_id === p.id);
       const att = s.attendance.find(a => a.profile_id === p.id && a.date === day);
-      return { ...p, status, shift: assignment ? shiftName.get(assignment.shift_id) ?? "Shift" : null, att };
+      return { ...p, staff_id: formatStaffId(p.staff_id), status, shift: assignment ? shiftName.get(assignment.shift_id) ?? "Shift" : null, att };
     }).filter(r => (statusFilter === "all" || r.status === statusFilter)
       && (!term || [r.name, r.staff_id, r.rank, r.unit, r.shift].filter(Boolean).join(" ").toLowerCase().includes(term)));
-  }, [s, day, today, search, statusFilter, shiftName]);
+  }, [s, day, today, search, statusFilter, shiftName, formatStaffId]);
   const pager = usePagedList(statusRows, { resetKey: `${day}|${search}|${statusFilter}` });
 
   const dayAssignments = s ? assignmentsOn(s.assignments, day) : [];
@@ -96,7 +101,7 @@ export default function CommandDutySchedule() {
     return <li className={`flex items-center justify-between gap-1 rounded border px-2 py-1 text-xs ${leave ? "border-destructive/50 bg-destructive/10" : "border-border bg-muted/40"}`}>
       <span className="min-w-0 truncate" title={staffName.get(a.profile_id)}>{staffName.get(a.profile_id) ?? "Officer"}{leave && <span className="sr-only"> (on leave)</span>}</span>
       {leave && <CalendarOff className="h-3 w-3 shrink-0 text-destructive" aria-label="On approved leave" />}
-      {removable(a.end_date) && <button type="button" onClick={() => openRemove(a)} className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-background hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40" aria-label={`Remove duty for ${staffName.get(a.profile_id) ?? "officer"}`}><X className="h-3 w-3" /></button>}
+      {removable(a.end_date) && <Button type="button" onClick={() => openRemove(a)} className="h-6 w-6 shrink-0 p-0 text-muted-foreground" variant="ghost" size="icon" aria-label={`Remove duty for ${staffName.get(a.profile_id) ?? "officer"}`}><X className="h-3 w-3" /></Button>}
     </li>;
   };
 
@@ -106,7 +111,6 @@ export default function CommandDutySchedule() {
         <p className="text-xs font-medium uppercase text-muted-foreground">My Work</p>
         <h1 className="flex items-center gap-2 text-2xl font-semibold"><CalendarDays className="h-6 w-6 shrink-0 text-primary" aria-hidden="true" />Duty Schedule</h1>
         {s?.command && <p className="break-words text-lg font-medium text-primary">{s.command.name}</p>}
-        <p className="text-sm text-muted-foreground">Plan shifts for your command and see who is on duty or on approved leave.</p>
       </div>
       <div className="flex flex-wrap items-end gap-2">
         <Button variant="outline" size="icon" aria-label="Previous week" onClick={() => set({ week: addDays(week, -7), day: null })}><ChevronLeft className="h-4 w-4" /></Button>
@@ -129,10 +133,10 @@ export default function CommandDutySchedule() {
       <nav aria-label="Days of the week" className="grid grid-cols-7 gap-1">
         {days.map(d => {
           const n = new Set(assignmentsOn(s.assignments, d).map(a => a.profile_id)).size;
-          return <button key={d} type="button" onClick={() => set({ day: d })} aria-pressed={d === day} aria-label={`${formatDate(d)}: ${n} planned`}
-            className={`min-h-14 rounded-md border p-1 text-center text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${d === day ? "border-primary bg-primary/10" : "border-border hover:bg-muted"} ${d === today ? "font-semibold" : ""}`}>
-            <span className="block">{weekday(d)}</span><span className="block text-base">{Number(d.slice(8))}</span><span className="block text-muted-foreground">{n} planned</span>
-          </button>;
+          return <Button variant="ghost" key={d} type="button" onClick={() => set({ day: d })} aria-pressed={d === day} aria-label={`${formatDate(d)}: ${n} planned`}
+            className={`h-auto min-h-20 flex-col gap-0 rounded-md border p-1 text-center text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${d === day ? "border-primary bg-primary/10" : "border-border hover:bg-muted"} ${d === today ? "font-semibold" : ""}`}>
+            <span className="block">{weekday(d)}</span><span className="block text-base">{Number(d.slice(8))}</span><span className="block text-muted-foreground">{n}<span className="sr-only sm:not-sr-only"> planned</span></span>
+          </Button>;
         })}
       </nav>
 

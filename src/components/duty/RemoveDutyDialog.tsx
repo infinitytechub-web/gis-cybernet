@@ -18,7 +18,8 @@ export function RemoveDutyDialog({ target, onClose, today }: { target: RemoveTar
   const started = !!target && target.start_date < today;
   const remove = useMutation({
     mutationFn: async () => {
-      const { data, error } = await db.rpc("command_remove_shift_assignment", { _id: target!.id, _reason: reason.trim() });
+      if (!target) throw new Error("Choose a duty assignment first.");
+      const { data, error } = await db.rpc("command_remove_shift_assignment", { _id: target.id, _reason: reason.trim() });
       if (error) throw new Error(dutyRpcError(error));
       return data as string;
     },

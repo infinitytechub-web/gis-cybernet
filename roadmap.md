@@ -78,3 +78,7 @@
 - [x] Security: remaining 28 scan issues (4 fixed, rest reviewed as intended/scoped)
 - [x] Administration: Organization Admin (commands/stations, roles, all staff)
 - [x] My Work: My Command portal (roster, leave, budgets, approvals)
+
+## Duty Schedule
+- [x] Build My Work Duty Schedule with weekly planning, staff assignment dialogs, approved-leave conflicts, daily attendance status, command scope and shared refresh; isolated database and frontend tests.
+- [ ] Apply `db/pending/command_duty_schedule.sql` with the migration tool, then verify real signed-in duty save/readback and command isolation — blocked: Lovable Cloud is paused because workspace Cloud credits are exhausted. No live update was applied.

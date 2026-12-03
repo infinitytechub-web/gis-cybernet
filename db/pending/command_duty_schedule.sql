@@ -52,13 +52,14 @@ END $$;
 
 CREATE OR REPLACE FUNCTION public.command_remove_shift_assignment(_id uuid, _reason text)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
-DECLARE uid uuid := auth.uid(); a public.shift_assignments; unit uuid; outcome text;
+DECLARE uid uuid := auth.uid(); a public.shift_assignments; unit uuid; officer uuid; outcome text;
 BEGIN
  IF uid IS NULL THEN RAISE EXCEPTION 'Not authenticated' USING ERRCODE='42501'; END IF;
  IF length(btrim(coalesce(_reason,'')))<3 THEN RAISE EXCEPTION 'Give a reason for removing this duty'; END IF;
+ SELECT profile_id INTO officer FROM public.shift_assignments WHERE id=_id;
+ SELECT org_unit_id INTO unit FROM public.profiles WHERE id=officer AND deleted_at IS NULL FOR UPDATE;
  SELECT * INTO a FROM public.shift_assignments WHERE id=_id FOR UPDATE;
- IF a.id IS NULL THEN RAISE EXCEPTION 'Duty assignment not found'; END IF;
- SELECT org_unit_id INTO unit FROM public.profiles WHERE id=a.profile_id AND deleted_at IS NULL;
+ IF a.id IS NULL OR a.profile_id IS DISTINCT FROM officer THEN RAISE EXCEPTION 'Duty assignment changed; refresh and try again'; END IF;
  IF NOT (public.has_role(uid,'admin') OR public.is_command_head_for(uid,unit)) THEN
   RAISE EXCEPTION 'Only the command OIC/2IC can change this duty' USING ERRCODE='42501'; END IF;
  IF a.end_date IS NOT NULL AND a.end_date<CURRENT_DATE THEN RAISE EXCEPTION 'Completed duty records cannot be changed'; END IF;

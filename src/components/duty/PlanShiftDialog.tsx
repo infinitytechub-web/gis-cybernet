@@ -11,6 +11,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { useStaffIdDisplay } from "@/hooks/useStaffIdDisplay";
 import { createNotification, getUserIdFromProfileId } from "@/lib/notifications";
 import { formatDate } from "@/lib/date-format";
 import { planConflict, type DutySchedule } from "@/lib/duty-schedule";
@@ -22,12 +23,13 @@ export function PlanShiftDialog({ open, onOpenChange, schedule, defaultDay, toda
   open: boolean; onOpenChange: (open: boolean) => void; schedule: DutySchedule; defaultDay: string; today: string;
 }) {
   const qc = useQueryClient();
+  const { formatStaffId } = useStaffIdDisplay("directory");
   const [profileId, setProfileId] = useState("");
   const [shiftId, setShiftId] = useState("");
   const [start, setStart] = useState(defaultDay < today ? today : defaultDay);
   const [end, setEnd] = useState(defaultDay < today ? today : defaultDay);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const officers = useMemo(() => schedule.staff.filter(s => s.status === "active"), [schedule.staff]);
+  const officers = useMemo(() => schedule.staff.filter(s => s.status === "active").map(p => ({ ...p, staff_id: formatStaffId(p.staff_id) })), [schedule.staff, formatStaffId]);
   const officer = officers.find(o => o.id === profileId);
   const conflict = profileId && start && end && end >= start ? planConflict(schedule, profileId, start, end) : null;
   const invalid = !profileId || !shiftId || !start || !end || end < start || end < today;
@@ -57,7 +59,7 @@ export function PlanShiftDialog({ open, onOpenChange, schedule, defaultDay, toda
     <DialogContent className="max-w-lg">
       <DialogHeader>
         <DialogTitle>Plan a shift</DialogTitle>
-        <DialogDescription>Assign an officer from {schedule.command?.name} to a shift. Officers on approved leave or already on duty for these dates can't be booked.</DialogDescription>
+        <DialogDescription>{schedule.command?.name}</DialogDescription>
       </DialogHeader>
       <div className="space-y-4">
         <div className="space-y-1.5">
